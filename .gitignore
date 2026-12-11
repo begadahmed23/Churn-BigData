@@ -1,0 +1,13 @@
+data/
+artifacts/
+models/
+snapshots/
+*.parquet
+*.zip
+.env
+.env.*
+!.env.example
+.ipynb_checkpoints/
+__pycache__/
+.venv/
+.DS_Store
