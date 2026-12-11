@@ -1,0 +1,82 @@
+name: churn-bigdata
+x-python: &python
+  image: churn-bigdata-python:phase2
+  build:
+    context: .
+    dockerfile: phase2/Dockerfile
+  environment:
+    KAFKA_BOOTSTRAP: kafka:9092
+    KAFKA_TOPIC: loyalty-events
+    MONGO_URI: mongodb://mongo:27017
+services:
+  kafka:
+    image: apache/kafka:3.9.1
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
+      CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    volumes:
+      - kafka-data:/tmp/kraft-combined-logs
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+  mongo:
+    image: mongo:7.0
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  spark:
+    <<: *python
+    command: ["spark-submit","--master","local[2]","--driver-memory","2g","--packages","org.apache.spark:spark-sql-kafka-0-10_2.12:3.5.6","/app/stream.py"]
+    volumes:
+      - ./models:/models:ro
+      - checkpoints:/checkpoints
+      - ivy:/root/.ivy2
+    depends_on:
+      kafka:
+        condition: service_healthy
+      mongo:
+        condition: service_healthy
+  producer:
+    <<: *python
+    command: ["python","-u","/app/producer.py"]
+    environment:
+      KAFKA_BOOTSTRAP: kafka:9092
+      KAFKA_TOPIC: loyalty-events
+      DEMO_CUSTOMERS: ${DEMO_CUSTOMERS:-1000}
+      DEMO_DAY_SECONDS: ${DEMO_DAY_SECONDS:-12}
+      DEMO_DAYS: ${DEMO_DAYS:-60}
+    depends_on:
+      kafka:
+        condition: service_healthy
+  dashboard:
+    <<: *python
+    command: ["streamlit","run","/app/dashboard.py","--server.address=0.0.0.0","--server.port=8501","--server.headless=true","--browser.gatherUsageStats=false"]
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      mongo:
+        condition: service_healthy
+volumes:
+  kafka-data:
+  mongo-data:
+  checkpoints:
+  ivy:

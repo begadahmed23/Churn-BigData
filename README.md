@@ -11,10 +11,13 @@ The last executable cell exports `phase1_results.zip` containing saved Spark pip
 
 **Status:** Phase One source notebook is uploaded. The student's executed notebook, full-scale evaluation outputs and trained model artifacts have not yet been added to this repository.
 
-## Phase Two — streaming (planned)
+## Phase Two — streaming
 Synthetic loyalty events → Kafka → Spark Structured Streaming + saved Phase One model → MongoDB → live dashboard.
 
-Required deliverables: Docker Compose setup, Kafka producer, Spark consumer and inference, MongoDB storage, dashboard with insights and corrective actions, and reproducible code demo. The live dashboard is the bonus objective. Phase Two implementation and testing are pending.
+Required deliverables: Docker Compose setup, Kafka producer, Spark consumer and inference, MongoDB storage, dashboard with insights and corrective actions, and reproducible code demo. The live dashboard is the bonus objective. Phase Two source is implemented under phase2/. Docker integration verification remains pending until the actual trained Phase One artifacts are supplied.
 
 ## Data safety
 Do not commit the full generated dataset, real customer records, credentials or production database exports.
+
+### Quick start
+Extract your trained Phase One results ZIP into `models/`, then run `docker compose up --build` and open http://localhost:8501. See [Phase Two instructions](phase2/README.md) for exact steps, verification and limitations.

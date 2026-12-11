@@ -1,0 +1,7 @@
+**/.git
+models
+artifacts
+data
+*.zip
+*.ipynb
+**/__pycache__
