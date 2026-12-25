@@ -80,6 +80,51 @@ if page=="Technical Results":
     st.caption("Synthetic events → Kafka → Spark → trained model → MongoDB → dashboard")
     st.stop()
 
+if page=="AI Prediction":
+    st.header("Predict a new customer")
+    st.write("Enter a hypothetical customer's visit history. No existing customer or database record is required.")
+    sector=st.selectbox("Business type",["CAFE","RESTAURANT","BARBERSHOP"])
+    with st.form("new_customer"):
+        a,b=st.columns(2)
+        recency=a.number_input("Days since last visit",0,89,20)
+        recent=b.number_input("Visits in last 30 days",0,30,2)
+        prior=a.number_input("Visits 30–89 days ago",0,60,6)
+        spend=b.number_input("Average purchase amount (EGP)",0.0,100000.0,150.0)
+        tenure=a.number_input("Days since joining loyalty program",1,3650,180)
+        mode=b.selectbox("Loyalty program",["STAMPS","POINTS"])
+        target=a.number_input("Reward target",1,100000,6)
+        rate=b.number_input("Points per 100 EGP (points programs)",0,10000,10)
+        submitted=st.form_submit_button("Predict churn",type="primary",use_container_width=True)
+    st.caption("Assumptions: one purchase per visit day, one branch, constant purchase amount, no recorded ratings, feedback or redemptions. Visits are spread across the selected periods.")
+    if submitted:
+        recent_ages=list(range(int(recency),min(30,int(tenure)+1))) if recency<30 else []
+        prior_ages=list(range(max(30,int(recency)),min(90,int(tenure)+1)))
+        if recent+prior==0 or recent>len(recent_ages) or prior>len(prior_ages) or (recency<30 and recent==0) or (recency>=30 and (recent!=0 or prior==0)):
+            st.error("Visit counts must match the last visit date and membership duration. At least one visit in the last 90 days is required.")
+        else:
+            try:
+                from features import build_features, EVENT_SCHEMA, CUSTOMER_SCHEMA, BUSINESS_SCHEMA, HORIZONS
+                from pyspark.ml.functions import vector_to_array
+                def spread(ages,n):
+                    return [ages[i*(len(ages)-1)//max(1,n-1)] for i in range(n)]
+                ages=spread(recent_ages,int(recent))+spread(prior_ages,int(prior))
+                day=date.today()
+                with st.spinner("Running the trained XGBoost model…"):
+                    spark,model=engine()
+                    events=spark.createDataFrame([(i+1,1,1,1,day-timedelta(days=age),"synthetic","ADD" if mode=="STAMPS" else "PURCHASE",float(spend),float(spend*rate/100) if mode=="POINTS" else 0.0,None) for i,age in enumerate(ages)],EVENT_SCHEMA)
+                    customers=spark.createDataFrame([(1,1,1,day-timedelta(days=int(tenure)))],CUSTOMER_SCHEMA)
+                    businesses=spark.createDataFrame([(1,sector,mode,int(target),int(rate),HORIZONS[sector])],BUSINESS_SCHEMA)
+                    features=build_features(events,customers,businesses,day.isoformat())
+                    score=model.transform(features).select(vector_to_array("probability")[1]).first()[0]
+                st.metric("Predicted churn score",f"{score:.1%}")
+                st.progress(float(score))
+                st.write(f"The model estimates inactivity over the next {HORIZONS[sector]} days.")
+                st.write("Risk category: "+("High" if score>=.7 else "Elevated" if score>=.5 else "Below elevated threshold"))
+                st.caption("Research score, not a calibrated probability or guaranteed outcome. No customer data was saved.")
+            except Exception as exc:
+                st.error(f"Prediction failed: {exc}")
+    st.stop()
+
 try:
     db=connect()
     current=db.state.find_one({"_id":"current"})
@@ -104,7 +149,7 @@ if page=="Overview":
     st.subheader("Customers to review")
     st.caption("Highest model scores, even when below the illustrative risk thresholds.")
     st.dataframe(df.head(10)[["customerId","businessType","recencyDays","churnProbability","risk"]],hide_index=True,use_container_width=True,column_config={"churnProbability":st.column_config.ProgressColumn("Churn score",min_value=0,max_value=1,format="%.3f")})
-    st.info("Open AI Prediction to select a customer and test what happens if they stop visiting.")
+    st.info("Open AI Prediction to enter a new hypothetical customer and predict their churn score.")
 else:
     st.header("Will this customer come back?")
     st.write("Choose a customer to see their activity and estimate how their risk changes if they do not return.")
