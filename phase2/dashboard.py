@@ -83,19 +83,22 @@ if page=="Technical Results":
 if page=="AI Prediction":
     st.header("Predict a new customer")
     st.write("Enter a hypothetical customer's visit history. No existing customer or database record is required.")
-    sector=st.selectbox("Business type",["CAFE","RESTAURANT","BARBERSHOP"])
+    sector=st.selectbox("What type of business?",["CAFE","RESTAURANT","BARBERSHOP"],format_func=lambda x:{"CAFE":"Café","RESTAURANT":"Restaurant","BARBERSHOP":"Barbershop"}[x])
     with st.form("new_customer"):
         a,b=st.columns(2)
-        recency=a.number_input("Days since last visit",0,89,20)
-        recent=b.number_input("Visits in last 30 days",0,30,2)
-        prior=a.number_input("Visits 30–89 days ago",0,60,6)
-        spend=b.number_input("Average purchase amount (EGP)",0.0,100000.0,150.0)
-        tenure=a.number_input("Days since joining loyalty program",1,3650,180)
-        mode=b.selectbox("Loyalty program",["STAMPS","POINTS"])
-        target=a.number_input("Reward target",1,100000,6)
-        rate=b.number_input("Points per 100 EGP (points programs)",0,10000,10)
+        recency=a.number_input("How many days ago did they last visit?",0,89,20,help="For example, 7 means they last visited a week ago.")
+        recent=b.number_input("How many times did they visit this month?",0,30,2,help="Count visits in the last 30 days, not the calendar month.")
+        prior=a.number_input("How many times did they visit in the previous two months?",0,60,6,help="Count visits 30–89 days ago, excluding the last 30 days.")
+        spend=b.number_input("How much do they usually spend per visit? (EGP)",0.0,100000.0,150.0)
+        with st.expander("Advanced loyalty settings (optional)"):
+            st.caption("Default: member for 180 days, stamp card, reward after 6 stamps.")
+            tenure=st.number_input("Days since joining loyalty program",1,3650,180)
+            mode=st.selectbox("Loyalty program",["STAMPS","POINTS"])
+            target=st.number_input("Reward target",1,100000,6)
+            rate=st.number_input("Points per 100 EGP (points programs)",0,10000,10)
         submitted=st.form_submit_button("Predict churn",type="primary",use_container_width=True)
-    st.caption("Assumptions: one purchase per visit day, one branch, constant purchase amount, no recorded ratings, feedback or redemptions. Visits are spread across the selected periods.")
+    with st.expander("How this prediction works"):
+        st.caption("Assumptions: one purchase per visit day, one branch, constant purchase amount, no recorded ratings, feedback or redemptions. Visits are spread across the selected periods. Optional loyalty settings affect the prediction.")
     if submitted:
         recent_ages=list(range(int(recency),min(30,int(tenure)+1))) if recency<30 else []
         prior_ages=list(range(max(30,int(recency)),min(90,int(tenure)+1)))
