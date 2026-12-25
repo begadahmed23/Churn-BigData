@@ -80,6 +80,8 @@ services:
   dashboard:
     <<: *python
     command: ["streamlit","run","/app/dashboard.py","--server.address=0.0.0.0","--server.port=8501","--server.headless=true","--browser.gatherUsageStats=false"]
+    volumes:
+      - ./models:/models:ro
     ports:
       - "127.0.0.1:8501:8501"
     depends_on:
