@@ -1,126 +1,138 @@
 import os
-from pathlib import Path
 import json
+from pathlib import Path
+from datetime import date, timedelta
 import pandas as pd
 import streamlit as st
 from pymongo import MongoClient
 
-st.set_page_config(page_title="Loyalty Intelligence", layout="wide")
-st.title("Loyalty Intelligence")
-st.caption("Customer retention research • Synthetic data only • Kafka / Spark / XGBoost / MongoDB")
 ROOT = Path("/models")
+st.set_page_config(page_title="Loyalty Intelligence", layout="wide")
+st.markdown("""<style>
+.stApp {background:#f5f5f7;color:#1d1d1f}
+[data-testid="stHeader"] {background:transparent}
+.block-container {max-width:1100px;padding-top:3rem}
+[data-testid="stMetric"] {background:white;border:1px solid #e5e5ea;border-radius:20px;padding:20px}
+[data-testid="stMetricLabel"],[data-testid="stMetricValue"] {color:#1d1d1f}
+h1,h2,h3 {letter-spacing:-.04em;color:#1d1d1f}
+</style>""", unsafe_allow_html=True)
+st.title("Loyalty Intelligence")
+st.caption("Understand your customers. Predict inactivity. Plan retention. • Synthetic research data")
 
 @st.cache_resource
 def connect():
-    return MongoClient(os.getenv("MONGO_URI", "mongodb://mongo:27017"), serverSelectionTimeoutMS=3000).loyalty
+    return MongoClient(os.getenv("MONGO_URI","mongodb://mongo:27017"),serverSelectionTimeoutMS=3000).loyalty
 
-def artifact(name):
-    path = ROOT / name
-    if path.is_file():
-        return pd.read_csv(path)
-    return pd.DataFrame()
+@st.cache_resource
+def engine():
+    from pyspark.sql import SparkSession
+    from pyspark.ml import PipelineModel
+    import xgboost.spark
+    contract = json.loads((ROOT/"feature_contract.json").read_text())
+    spark = SparkSession.builder.master("local[2]").appName("LoyaltyWhatIf").config("spark.driver.memory","1g").config("spark.sql.shuffle.partitions","2").getOrCreate()
+    spark.sparkContext.setLogLevel("ERROR")
+    return spark, PipelineModel.load(str(ROOT/f"pipeline_{contract['winner']}"))
+
+def simulate(db, row, day, days):
+    from features import build_features, EVENT_SCHEMA, CUSTOMER_SCHEMA, BUSINESS_SCHEMA
+    from pyspark.ml.functions import vector_to_array
+    spark, model = engine()
+    key = {"cafeId":int(row.cafeId),"customerId":int(row.customerId)}
+    def frame(collection, query, schema, dated=False):
+        rows = list(collection.find(query,{"_id":0}))
+        if dated:
+            for r in rows: r["createdAt"] = date.fromisoformat(r["createdAt"])
+        return spark.createDataFrame(rows,schema=schema)
+    events = frame(db.events,{**key,"createdAt":{"$gte":(day-timedelta(days=89)).isoformat(),"$lte":day.isoformat()}},EVENT_SCHEMA,True)
+    customers = frame(db.customers,key,CUSTOMER_SCHEMA,True)
+    businesses = frame(db.businesses,{"cafeId":key["cafeId"]},BUSINESS_SCHEMA)
+    def score(at):
+        f = build_features(events,customers,businesses,at.isoformat())
+        rows = model.transform(f).select(vector_to_array("probability")[1].alias("score"),"recencyDays","visits30").collect()
+        return rows[0].asDict() if rows else None
+    return score(day), score(day+timedelta(days=days))
+
+def table(name):
+    p=ROOT/name
+    if p.is_file(): st.dataframe(pd.read_csv(p),hide_index=True,use_container_width=True)
 
 def image(name):
-    path = ROOT / name
-    if path.is_file():
-        st.image(str(path), use_container_width=True)
+    p=ROOT/name
+    if p.is_file(): st.image(str(p),use_container_width=True)
 
-@st.fragment(run_every="5s")
-def overview():
-    try:
-        db = connect()
-        current = db.state.find_one({"_id": "current"})
-        if not current:
-            st.info("Waiting for the first scored snapshot.")
-            return
-        history = pd.DataFrame(list(db.history.find({}, {"_id": 0}).sort("asOfDate", 1)))
-        day = current["asOfDate"]
-        df = pd.DataFrame(list(db.predictions.find({"asOfDate": day}, {"_id": 0})))
-    except Exception as exc:
-        st.error(f"Database unavailable: {exc}")
-        return
-    st.caption(f"Snapshot {day} • {current['model']} • Batch {current['batchId']} • UTC {current['processedAt']}")
-    if st.button("Refresh latest snapshot", key="refresh"):
-        st.rerun(scope="fragment")
-    for col, label, key in zip(st.columns(4), ["Events processed", "Eligible members", "High risk", "Elevated risk"], ["eventsReceived", "eligibleCustomers", "highRisk", "elevatedRisk"]):
-        col.metric(label, f"{current[key]:,}")
-    if df.empty:
-        st.warning("No eligible members in this snapshot.")
-        return
-    left, right = st.columns(2)
-    with left:
-        st.subheader("Churn probability distribution")
-        bins = pd.cut(df.churnProbability, bins=[0,.1,.2,.3,.4,.5,.6,.7,.8,.9,1], include_lowest=True)
-        counts = bins.value_counts(sort=False)
-        counts.index = [f"{i*10}–{(i+1)*10}%" for i in range(10)]
-        st.bar_chart(counts.rename("Members"))
-    with right:
-        st.subheader("Average score by sector")
-        st.bar_chart(df.groupby("businessType").churnProbability.mean())
-    if not history.empty:
-        st.subheader("Risk over simulated time")
-        st.line_chart(history.set_index("asOfDate")[["highRisk", "elevatedRisk"]])
-    st.subheader("Customer intelligence")
-    a,b,c = st.columns(3)
-    sector = a.selectbox("Business type", ["All"] + sorted(df.businessType.unique().tolist()))
-    minimum = b.slider("Minimum score", 0.0, 1.0, 0.0, .05)
-    limit = c.selectbox("Show customers", [20, 50, 100, "All"])
-    subset = df[df.churnProbability >= minimum]
-    if sector != "All":
-        subset = subset[subset.businessType == sector]
-    subset = subset.sort_values("churnProbability", ascending=False)
-    columns = ["cafeId","customerId","businessType","churnHorizonDays","recencyDays","visits30","churnProbability","risk","action"]
-    shown = subset if limit == "All" else subset.head(limit)
-    st.caption(f"{len(subset):,} matching customers; ranked by model score.")
-    st.dataframe(shown[columns], hide_index=True, use_container_width=True, column_config={"churnProbability": st.column_config.ProgressColumn("Churn score", min_value=0, max_value=1, format="%.3f")})
-    st.download_button("Export filtered customers (CSV)", subset[columns].to_csv(index=False), "customer_scores.csv", "text/csv")
-    st.subheader("Retention campaign planner")
-    st.caption("Local what-if planning only. No messages are sent and no predictions are modified.")
-    budget = st.number_input("Maximum customers to contact", min_value=1, max_value=1000, value=20)
-    if st.button("Generate retention plan", type="primary"):
-        plan = subset.head(int(budget))[columns].copy()
-        plan["proposedAction"] = plan.businessType.map({"CAFE":"Consider a return-visit drink reward","BARBERSHOP":"Consider an appointment reminder","RESTAURANT":"Consider a return-visit offer"}).fillna("Review engagement")
-        st.session_state["plan_csv"] = plan.to_csv(index=False)
-        st.session_state["plan_rows"] = plan
-        st.session_state["plan_day"] = day
-    if "plan_rows" in st.session_state:
-        st.caption(f"Generated from snapshot {st.session_state['plan_day']}; {len(st.session_state['plan_rows'])} candidates. Ranking is not a validated intervention threshold.")
-        st.dataframe(st.session_state["plan_rows"][["customerId","businessType","churnProbability","proposedAction"]], hide_index=True)
-        st.download_button("Download retention plan", st.session_state["plan_csv"], "retention_plan.csv", "text/csv")
-    st.caption("High ≥ 0.70; elevated ≥ 0.50. Scores predict absence of recorded purchase, not proven customer loss.")
+page=st.radio("Navigation",["Overview","AI Prediction","Technical Results"],horizontal=True,label_visibility="collapsed")
+if page=="Technical Results":
+    st.header("Research results")
+    with st.expander("Model evaluation",expanded=True):
+        table("test_metrics.csv")
+        image("model_comparison.png")
+        st.caption("Accuracy alone is insufficient; inspect recall and PR-AUC.")
+    with st.expander("Explainable AI"):
+        image("shap_global.png")
+        image("shap_local.png")
+        st.caption("SHAP describes model output, not causation.")
+    with st.expander("Big Data and Spark"):
+        p=ROOT/"dataset_manifest.json"
+        if p.is_file(): st.json(json.loads(p.read_text()))
+        table("spark_benchmarks.csv")
+        image("spark_benchmark.png")
+        table("cpu_gpu_benchmark.csv")
+    st.caption("Synthetic events → Kafka → Spark → trained model → MongoDB → dashboard")
+    st.stop()
 
-tab1, tab2, tab3 = st.tabs(["Live intelligence", "Model laboratory", "Big Data engineering"])
-with tab1:
-    overview()
-with tab2:
-    st.header("Phase 1 • Model evaluation")
-    for name, label in [("validation_metrics.csv","Validation metrics"),("test_metrics.csv","Held-out test metrics"),("sector_metrics.csv","Sector metrics")]:
-        st.subheader(label)
-        data = artifact(name)
-        if not data.empty:
-            st.dataframe(data, hide_index=True, use_container_width=True)
-        else:
-            st.info("Artifact not available.")
-    image("model_comparison.png")
-    st.subheader("Explainable AI")
-    a,b = st.columns(2)
-    with a: image("shap_global.png")
-    with b: image("shap_local.png")
-    st.caption("SHAP explains XGBoost model output, not causal effects.")
-    with st.expander("Confusion matrices"):
-        for model in ["LogisticRegression","RandomForest","XGBoost"]:
-            image(f"confusion_{model}.png")
-with tab3:
-    st.header("Phase 1 • Data and processing")
-    manifest = ROOT / "dataset_manifest.json"
-    if manifest.is_file():
-        st.json(json.loads(manifest.read_text()))
-    st.subheader("Spark optimization")
-    st.dataframe(artifact("spark_benchmarks.csv"), hide_index=True, use_container_width=True)
-    image("spark_benchmark.png")
-    st.subheader("CPU / GPU benchmark")
-    st.dataframe(artifact("cpu_gpu_benchmark.csv"), hide_index=True, use_container_width=True)
-    image("cpu_gpu.png")
-    st.subheader("Phase 2 • Architecture")
-    st.code("Synthetic events → Kafka → Spark Structured Streaming → trained pipeline → MongoDB → Streamlit", language=None)
-    st.caption("Local synthetic replay; not a production-scale streaming benchmark.")
+try:
+    db=connect()
+    current=db.state.find_one({"_id":"current"})
+    if not current:
+        st.info("Waiting for the first streaming snapshot.")
+        st.stop()
+    day=date.fromisoformat(current["asOfDate"])
+    df=pd.DataFrame(list(db.predictions.find({"asOfDate":day.isoformat()},{"_id":0})))
+except Exception as exc:
+    st.error(f"Database unavailable: {exc}")
+    st.stop()
+st.caption(f"Snapshot {day} • {current['model']} • Batch {current['batchId']}")
+if st.button("Refresh data"): st.rerun()
+if df.empty:
+    st.info("No eligible customers.")
+    st.stop()
+df=df.sort_values("churnProbability",ascending=False).reset_index(drop=True)
+if page=="Overview":
+    st.header("Your customers at a glance")
+    for col,label,key in zip(st.columns(4),["Customers analyzed","Events processed","Elevated risk","High risk"],["eligibleCustomers","eventsReceived","elevatedRisk","highRisk"]):
+        col.metric(label,f"{current[key]:,}")
+    st.subheader("Customers to review")
+    st.caption("Highest model scores, even when below the illustrative risk thresholds.")
+    st.dataframe(df.head(10)[["customerId","businessType","recencyDays","churnProbability","risk"]],hide_index=True,use_container_width=True,column_config={"churnProbability":st.column_config.ProgressColumn("Churn score",min_value=0,max_value=1,format="%.3f")})
+    st.info("Open AI Prediction to select a customer and test what happens if they stop visiting.")
+else:
+    st.header("Predict customer inactivity")
+    sector=st.selectbox("Business type",["All"]+sorted(df.businessType.unique().tolist()))
+    choices=df if sector=="All" else df[df.businessType==sector]
+    idx=st.selectbox("Select customer",choices.index.tolist(),format_func=lambda i:f"Customer {df.loc[i,'customerId']} · Business {df.loc[i,'cafeId']} · {df.loc[i,'businessType']}")
+    row=df.loc[idx]
+    a,b,c=st.columns(3)
+    a.metric("Current churn score",f"{row.churnProbability:.1%}")
+    b.metric("Days since last visit",int(row.recencyDays))
+    c.metric("Visits in last 30 days",int(row.visits30))
+    st.caption(f"Prediction horizon: {row.churnHorizonDays} days. Scores are not calibrated guarantees.")
+    st.subheader("What if this customer stops visiting?")
+    days=st.slider("Additional days without activity",0,60,14)
+    st.caption("Rebuilds all 22 features at the hypothetical future date using existing events only, then runs the saved model. No database changes.")
+    if st.button("Run AI prediction",type="primary",use_container_width=True):
+        try:
+            with st.spinner("Rebuilding customer history and running the trained model…"):
+                before,after=simulate(db,row,day,days)
+            if before is None or abs(before["score"]-float(row.churnProbability))>1e-5:
+                st.error("Baseline does not match the stored prediction. Simulation withheld.")
+            elif after is None:
+                st.warning("No purchase remains in the 90-day window. This customer is outside the model's eligible population; no score is reported.")
+            else:
+                a,b=st.columns(2)
+                a.metric("Original score",f"{before['score']:.1%}")
+                b.metric("Simulated score",f"{after['score']:.1%}",f"{(after['score']-before['score'])*100:+.1f} percentage points",delta_color="inverse")
+                st.write(f"After {days} days: {after['recencyDays']} days since last visit; {after['visits30']} recent visits.")
+                st.info("Suggested action: "+({"CAFE":"Consider a return-visit drink reward.","BARBERSHOP":"Consider an appointment reminder.","RESTAURANT":"Consider a return-visit offer."}.get(row.businessType,"Review customer engagement.")))
+                st.caption("Hypothetical scenario, not a forecast of intervention impact. Scores need not increase monotonically.")
+        except Exception as exc:
+            st.error(f"Simulation could not complete: {exc}")
