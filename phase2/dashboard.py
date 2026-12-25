@@ -60,7 +60,7 @@ def image(name):
     p=ROOT/name
     if p.is_file(): st.image(str(p),use_container_width=True)
 
-page=st.radio("Navigation",["Overview","AI Prediction","Technical Results"],horizontal=True,label_visibility="collapsed")
+page=st.segmented_control("Navigation",["Overview","AI Prediction","Technical Results"],default="Overview",label_visibility="collapsed") or "Overview"
 if page=="Technical Results":
     st.header("Research results")
     with st.expander("Model evaluation",expanded=True):
@@ -106,7 +106,8 @@ if page=="Overview":
     st.dataframe(df.head(10)[["customerId","businessType","recencyDays","churnProbability","risk"]],hide_index=True,use_container_width=True,column_config={"churnProbability":st.column_config.ProgressColumn("Churn score",min_value=0,max_value=1,format="%.3f")})
     st.info("Open AI Prediction to select a customer and test what happens if they stop visiting.")
 else:
-    st.header("Predict customer inactivity")
+    st.header("Will this customer come back?")
+    st.write("Choose a customer to see their activity and estimate how their risk changes if they do not return.")
     sector=st.selectbox("Business type",["All"]+sorted(df.businessType.unique().tolist()))
     choices=df if sector=="All" else df[df.businessType==sector]
     idx=st.selectbox("Select customer",choices.index.tolist(),format_func=lambda i:f"Customer {df.loc[i,'customerId']} · Business {df.loc[i,'cafeId']} · {df.loc[i,'businessType']}")
@@ -116,10 +117,10 @@ else:
     b.metric("Days since last visit",int(row.recencyDays))
     c.metric("Visits in last 30 days",int(row.visits30))
     st.caption(f"Prediction horizon: {row.churnHorizonDays} days. Scores are not calibrated guarantees.")
-    st.subheader("What if this customer stops visiting?")
+    st.subheader("Test a future scenario")
     days=st.slider("Additional days without activity",0,60,14)
-    st.caption("Rebuilds all 22 features at the hypothetical future date using existing events only, then runs the saved model. No database changes.")
-    if st.button("Run AI prediction",type="primary",use_container_width=True):
+    st.caption("Imagine the customer makes no visits for this many more days.")
+    if st.button("Predict future risk",type="primary",use_container_width=True):
         try:
             with st.spinner("Rebuilding customer history and running the trained model…"):
                 before,after=simulate(db,row,day,days)
@@ -132,7 +133,7 @@ else:
                 a.metric("Original score",f"{before['score']:.1%}")
                 b.metric("Simulated score",f"{after['score']:.1%}",f"{(after['score']-before['score'])*100:+.1f} percentage points",delta_color="inverse")
                 st.write(f"After {days} days: {after['recencyDays']} days since last visit; {after['visits30']} recent visits.")
-                st.info("Suggested action: "+({"CAFE":"Consider a return-visit drink reward.","BARBERSHOP":"Consider an appointment reminder.","RESTAURANT":"Consider a return-visit offer."}.get(row.businessType,"Review customer engagement.")))
-                st.caption("Hypothetical scenario, not a forecast of intervention impact. Scores need not increase monotonically.")
+                st.success("Suggested action: "+({"CAFE":"Consider a return-visit drink reward.","BARBERSHOP":"Consider an appointment reminder.","RESTAURANT":"Consider a return-visit offer."}.get(row.businessType,"Review customer engagement.")))
+                st.caption("This is a simulated scenario. The score estimates inactivity, not a guaranteed outcome.")
         except Exception as exc:
             st.error(f"Simulation could not complete: {exc}")
