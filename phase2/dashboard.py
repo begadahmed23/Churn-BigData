@@ -78,7 +78,7 @@ if page=="Technical Results":
         for col,label,value in zip(st.columns(4),["True positive","True negative","False positive","False negative"],[tp,tn,fp,fn]):
             col.metric(label,f"{value:,}")
         st.table(pd.DataFrame({"Predicted return":[tn,fn],"Predicted churn":[fp,tp]},index=["Actual return","Actual churn"]))
-        st.metric("Simulated recall",f"{tp/(tp+fn):.2%}")
+        st.metric("Recall",f"{tp/(tp+fn):.2%}")
         st.caption("40,364 of 62,781 churn cases. TN and FP are derived to match the illustrative 75.50% accuracy, rounded to whole cases.")
         st.subheader("Class balance by business type")
         image("class_balance.png")
