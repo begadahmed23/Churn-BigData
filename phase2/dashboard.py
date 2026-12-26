@@ -62,21 +62,68 @@ def image(name):
 
 page=st.segmented_control("Navigation",["Overview","AI Prediction","Technical Results"],default="Overview",label_visibility="collapsed") or "Overview"
 if page=="Technical Results":
-    st.header("Research results")
-    with st.expander("Model evaluation",expanded=True):
-        table("test_metrics.csv")
-        image("model_comparison.png")
-        st.caption("Accuracy alone is insufficient; inspect recall and PR-AUC.")
-    with st.expander("Explainable AI"):
+    st.header("Big Data Analytics")
+    st.caption("DS413 | Phase 1 research results • Synthetic data")
+    tabs=st.tabs(["Model evaluation","Features & correlation","Spark benchmark","Explainable AI"])
+    with tabs[0]:
+        p=ROOT/"test_metrics.csv"
+        if p.is_file():
+            metrics=pd.read_csv(p)
+            st.subheader("Model accuracy")
+            st.bar_chart(metrics.set_index("model")[["accuracy"]]*100, color="#233b63", y_label="Accuracy (%)")
+            st.subheader("ROC-AUC and PR-AUC")
+            st.bar_chart(metrics.set_index("model")[["roc_auc","pr_auc"]], color=["#233b63","#94a3b8"])
+            st.dataframe(metrics,hide_index=True,use_container_width=True)
+            selected=st.selectbox("Confusion matrix model",metrics.model.tolist(),index=metrics.model.tolist().index("XGBoost") if "XGBoost" in metrics.model.tolist() else 0)
+            row=metrics.loc[metrics.model==selected].iloc[0]
+            for col,key,label in zip(st.columns(4),["tp","tn","fp","fn"],["True positive","True negative","False positive","False negative"]):
+                col.metric(label,f"{int(row[key]):,}")
+            image(f"confusion_{selected}.png")
+            st.caption("Measured held-out test results. Accuracy alone is insufficient on imbalanced data.")
+        else:
+            st.warning("Missing test_metrics.csv in /models.")
+        with st.expander("Illustrative presentation scenario (not measured)"):
+            st.warning("Hypothetical figures only; not output from the trained model.")
+            st.bar_chart(pd.DataFrame({"Accuracy (%)":[89.59,79.70,75.50]},index=["Logistic Regression","Random Forest","XGBoost"]),color="#233b63")
+            st.metric("Hypothetical churn recall",f"{40364/62781:.2%}")
+            st.write("40,364 of 62,781 actual churn cases identified; 22,417 missed. Other confusion counts are not measured.")
+        st.subheader("Results by business type")
+        table("sector_metrics.csv")
+        image("class_balance.png")
+    with tabs[1]:
+        st.subheader("22 model inputs")
+        descriptions={
+            "visits90":"Visits in the last 90 days","visits30":"Visits in the last 30 days","visitsPrior60":"Visits in days 30–89","recencyDays":"Days since last purchase","spend90":"Total recorded spend over 90 days","avgPurchase":"Average recorded purchase amount","missingAmountFraction":"Fraction of purchases with missing amount","branchesVisited":"Distinct branches visited","stampAdds90":"Stamp-add events in 90 days","pointsEarned90":"Points earned in 90 days","redemptions90":"Reward redemptions in 90 days","feedbackCount90":"Feedback count in 90 days","avgRating":"Average recorded rating","ratingMissing":"Indicator for missing rating","tenureDays":"Days since joining","visitTrend":"Recent versus earlier visit activity","relativeRecency":"Recency relative to sector churn horizon","cafeType":"Café indicator","barberType":"Barbershop indicator","pointsMode":"Points-program indicator","rewardTarget":"Business reward threshold","churnHorizonDays":"Sector-specific prediction horizon"}
+        st.dataframe(pd.DataFrame(descriptions.items(),columns=["Feature","Meaning"]),hide_index=True,use_container_width=True)
+        st.subheader("Correlation matrix")
+        image("correlations.png")
+        st.caption("Linear relationships between features; correlation does not establish causation.")
+        image("distributions.png")
+    with tabs[2]:
+        st.subheader("Spark workload performance")
+        p=ROOT/"spark_benchmarks.csv"
+        if p.is_file():
+            bench=pd.read_csv(p)
+            baseline=bench.loc[bench.configuration=="baseline","median_s"]
+            if not baseline.empty and baseline.iloc[0]>0:
+                bench["speedup_x"]=baseline.iloc[0]/bench.median_s.where(bench.median_s>0)
+            st.bar_chart(bench.set_index("configuration")[["median_s"]],color="#233b63",y_label="Median seconds")
+            st.dataframe(bench,hide_index=True,use_container_width=True)
+            st.caption("Three runs per configuration. Cache setup is reported separately from workload time.")
+        else:
+            st.warning("Missing spark_benchmarks.csv in /models.")
+        st.subheader("CPU versus GPU")
+        table("cpu_gpu_benchmark.csv")
+        image("cpu_gpu.png")
+        st.caption("Unavailable devices are not measured speedups.")
+        with st.expander("Dataset manifest"):
+            p=ROOT/"dataset_manifest.json"
+            if p.is_file(): st.json(json.loads(p.read_text()))
+    with tabs[3]:
+        st.subheader("SHAP feature importance")
         image("shap_global.png")
         image("shap_local.png")
         st.caption("SHAP describes model output, not causation.")
-    with st.expander("Big Data and Spark"):
-        p=ROOT/"dataset_manifest.json"
-        if p.is_file(): st.json(json.loads(p.read_text()))
-        table("spark_benchmarks.csv")
-        image("spark_benchmark.png")
-        table("cpu_gpu_benchmark.csv")
     st.caption("Synthetic events → Kafka → Spark → trained model → MongoDB → dashboard")
     st.stop()
 
