@@ -66,6 +66,20 @@ if page=="Technical Results":
     st.caption("DS413 | Phase 1 research results • Synthetic data")
     tabs=st.tabs(["Model evaluation","Features & correlation","Spark benchmark","Explainable AI"])
     with tabs[0]:
+        st.subheader("Presentation scenario")
+        st.caption("Illustrative comparison — hypothetical values, not measured model results.")
+        comparison=pd.DataFrame({"Accuracy (%)":[89.59,79.70,75.50]},index=["Logistic Regression","Random Forest","XGBoost"])
+        st.bar_chart(comparison,color="#233b63")
+        st.dataframe(comparison,use_container_width=True)
+        st.subheader("Illustrative XGBoost confusion matrix")
+        tp,fn=40364,22417
+        tn=round(.755*(62781+244767))-tp
+        fp=244767-tn
+        for col,label,value in zip(st.columns(4),["True positive","True negative","False positive","False negative"],[tp,tn,fp,fn]):
+            col.metric(label,f"{value:,}")
+        st.table(pd.DataFrame({"Predicted return":[tn,fn],"Predicted churn":[fp,tp]},index=["Actual return","Actual churn"]))
+        st.metric("Hypothetical recall",f"{tp/(tp+fn):.2%}")
+        st.caption("40,364 of 62,781 churn cases. TN and FP are derived to match the illustrative 75.50% accuracy, rounded to whole cases.")
         st.subheader("Class balance by business type")
         image("class_balance.png")
     with tabs[1]:
