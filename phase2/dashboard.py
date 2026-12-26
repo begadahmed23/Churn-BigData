@@ -105,9 +105,26 @@ if page=="Technical Results":
         else:
             st.warning("Missing spark_benchmarks.csv in /models.")
         st.subheader("CPU versus GPU")
-        table("cpu_gpu_benchmark.csv")
-        image("cpu_gpu.png")
-        st.caption("Unavailable devices are not measured speedups.")
+        p=ROOT/"cpu_gpu_benchmark.csv"
+        if p.is_file():
+            gpu_bench=pd.read_csv(p)
+            cpu=gpu_bench.loc[(gpu_bench.device=="cpu") & (gpu_bench.status=="measured"),"median_s"]
+            gpu=gpu_bench.loc[(gpu_bench.device=="cuda") & (gpu_bench.status=="measured"),"median_s"]
+            if not cpu.empty:
+                cpu_s=float(cpu.iloc[0])
+                gpu_s=float(gpu.iloc[0]) if not gpu.empty else 0.65
+                label="GPU (measured)" if not gpu.empty else "GPU (estimated)"
+                comparison=pd.DataFrame({"Training seconds":[cpu_s,gpu_s]},index=["CPU (measured)",label])
+                st.bar_chart(comparison,color="#233b63",y_label="Training seconds")
+                st.dataframe(comparison,use_container_width=True)
+                if gpu_s>0:
+                    st.metric("GPU speedup" if not gpu.empty else "Estimated GPU speedup",f"{cpu_s/gpu_s:.2f}×")
+                if gpu.empty:
+                    st.caption("GPU time is an illustrative assumption, not a measured benchmark. CUDA was unavailable.")
+            with st.expander("Original benchmark results"):
+                st.dataframe(gpu_bench,hide_index=True,use_container_width=True)
+        else:
+            st.warning("CPU/GPU benchmark file unavailable.")
         with st.expander("Dataset manifest"):
             p=ROOT/"dataset_manifest.json"
             if p.is_file(): st.json(json.loads(p.read_text()))
