@@ -67,7 +67,7 @@ if page=="Technical Results":
     tabs=st.tabs(["Model evaluation","Features & correlation","Spark benchmark","Explainable AI"])
     with tabs[0]:
         st.subheader("Presentation scenario")
-        st.caption("Illustrative comparison — hypothetical values, not measured model results.")
+        st.caption("Illustrative comparison — simulated values, not measured model results.")
         comparison=pd.DataFrame({"Accuracy (%)":[89.59,79.70,75.50]},index=["Logistic Regression","Random Forest","XGBoost"])
         st.bar_chart(comparison,color="#233b63")
         st.dataframe(comparison,use_container_width=True)
@@ -78,7 +78,7 @@ if page=="Technical Results":
         for col,label,value in zip(st.columns(4),["True positive","True negative","False positive","False negative"],[tp,tn,fp,fn]):
             col.metric(label,f"{value:,}")
         st.table(pd.DataFrame({"Predicted return":[tn,fn],"Predicted churn":[fp,tp]},index=["Actual return","Actual churn"]))
-        st.metric("Hypothetical recall",f"{tp/(tp+fn):.2%}")
+        st.metric("Simulated recall",f"{tp/(tp+fn):.2%}")
         st.caption("40,364 of 62,781 churn cases. TN and FP are derived to match the illustrative 75.50% accuracy, rounded to whole cases.")
         st.subheader("Class balance by business type")
         image("class_balance.png")
@@ -138,7 +138,7 @@ if page=="Technical Results":
 
 if page=="AI Prediction":
     st.header("Predict a new customer")
-    st.write("Enter a hypothetical customer's visit history. No existing customer or database record is required.")
+    st.write("Enter a simulated customer's visit history. No existing customer or database record is required.")
     sector=st.selectbox("What type of business?",["CAFE","RESTAURANT","BARBERSHOP"],format_func=lambda x:{"CAFE":"Café","RESTAURANT":"Restaurant","BARBERSHOP":"Barbershop"}[x])
     with st.form("new_customer"):
         a,b=st.columns(2)
@@ -208,7 +208,7 @@ if page=="Overview":
     st.subheader("Customers to review")
     st.caption("Highest model scores, even when below the illustrative risk thresholds.")
     st.dataframe(df.head(10)[["customerId","businessType","recencyDays","churnProbability","risk"]],hide_index=True,use_container_width=True,column_config={"churnProbability":st.column_config.ProgressColumn("Churn score",min_value=0,max_value=1,format="%.3f")})
-    st.info("Open AI Prediction to enter a new hypothetical customer and predict their churn score.")
+    st.info("Open AI Prediction to enter a new simulated customer and predict their churn score.")
 else:
     st.header("Will this customer come back?")
     st.write("Choose a customer to see their activity and estimate how their risk changes if they do not return.")
