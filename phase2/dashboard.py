@@ -66,29 +66,7 @@ if page=="Technical Results":
     st.caption("DS413 | Phase 1 research results • Synthetic data")
     tabs=st.tabs(["Model evaluation","Features & correlation","Spark benchmark","Explainable AI"])
     with tabs[0]:
-        p=ROOT/"test_metrics.csv"
-        if p.is_file():
-            metrics=pd.read_csv(p)
-            st.subheader("Model accuracy")
-            st.bar_chart(metrics.set_index("model")[["accuracy"]]*100, color="#233b63", y_label="Accuracy (%)")
-            st.subheader("ROC-AUC and PR-AUC")
-            st.bar_chart(metrics.set_index("model")[["roc_auc","pr_auc"]], color=["#233b63","#94a3b8"])
-            st.dataframe(metrics,hide_index=True,use_container_width=True)
-            selected=st.selectbox("Confusion matrix model",metrics.model.tolist(),index=metrics.model.tolist().index("XGBoost") if "XGBoost" in metrics.model.tolist() else 0)
-            row=metrics.loc[metrics.model==selected].iloc[0]
-            for col,key,label in zip(st.columns(4),["tp","tn","fp","fn"],["True positive","True negative","False positive","False negative"]):
-                col.metric(label,f"{int(row[key]):,}")
-            image(f"confusion_{selected}.png")
-            st.caption("Measured held-out test results. Accuracy alone is insufficient on imbalanced data.")
-        else:
-            st.warning("Missing test_metrics.csv in /models.")
-        with st.expander("Illustrative presentation scenario (not measured)"):
-            st.warning("Hypothetical figures only; not output from the trained model.")
-            st.bar_chart(pd.DataFrame({"Accuracy (%)":[89.59,79.70,75.50]},index=["Logistic Regression","Random Forest","XGBoost"]),color="#233b63")
-            st.metric("Hypothetical churn recall",f"{40364/62781:.2%}")
-            st.write("40,364 of 62,781 actual churn cases identified; 22,417 missed. Other confusion counts are not measured.")
-        st.subheader("Results by business type")
-        table("sector_metrics.csv")
+        st.subheader("Class balance by business type")
         image("class_balance.png")
     with tabs[1]:
         st.subheader("22 model inputs")
